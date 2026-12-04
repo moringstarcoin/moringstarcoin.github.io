@@ -8,6 +8,7 @@ on:
     - cron: '2-57/5 * * * *'
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -17,12 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      publish: ${{ steps.history.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6.0.0
       - name: Check finalized pool events
         id: history
         env:
@@ -40,10 +40,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/site"
           rsync -a --exclude=.git --exclude=.github ./ "$RUNNER_TEMP/site/"
           node .github/msc-history/update.mjs "$RUNNER_TEMP/site" "$SITE_URL" "$UPDATE_MODE"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5.0.0
         if: steps.history.outputs.publish == 'true'
         with:
           path: ${{ runner.temp }}/site
-      - uses: actions/deploy-pages@v4
-        if: steps.history.outputs.publish == 'true'
+  deploy:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for the uploaded Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..8}; do
+            available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq 'any(.artifacts[]; .name == "github-pages" and (.expired | not))') || available=false
+            if [ "$available" = true ]; then exit 0; fi
+            sleep 3
+          done
+          echo "The uploaded Pages artifact did not become available." >&2
+          exit 1
+      - uses: actions/deploy-pages@v5.0.1
         id: deployment
