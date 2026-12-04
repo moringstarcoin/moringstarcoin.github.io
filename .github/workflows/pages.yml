@@ -4,8 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+    inputs:
+      scheduled_refresh:
+        description: Publish only when the finalized pool history has changed
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -35,7 +38,7 @@ jobs:
         id: history
         env:
           SITE_URL: https://moringstarcoin.github.io/
-          UPDATE_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'force' }}
+          UPDATE_MODE: ${{ inputs.scheduled_refresh && 'scheduled' || 'force' }}
         run: |
           mkdir -p "$RUNNER_TEMP/site"
           rsync -a --exclude=.git --exclude=.github ./ "$RUNNER_TEMP/site/"
