@@ -1,0 +1,49 @@
+name: Publish MSCPool history
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '2-57/5 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/configure-pages@v5
+      - name: Check finalized pool events
+        id: history
+        env:
+          SITE_URL: https://moringstarcoin.github.io/
+          UPDATE_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'force' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          rsync -a --exclude=.git --exclude=.github ./ "$RUNNER_TEMP/site/"
+          node .github/msc-history/update.mjs "$RUNNER_TEMP/site" "$SITE_URL" "$UPDATE_MODE"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.history.outputs.publish == 'true'
+        with:
+          path: ${{ runner.temp }}/site
+      - uses: actions/deploy-pages@v4
+        if: steps.history.outputs.publish == 'true'
+        id: deployment
