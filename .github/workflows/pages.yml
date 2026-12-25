@@ -1,14 +1,9 @@
-name: Publish MSCPool history
+name: Publish MSCPool website
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      scheduled_refresh:
-        description: Publish only when the finalized pool history has changed
-        type: boolean
-        default: false
 
 permissions:
   actions: read
@@ -24,32 +19,20 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      publish: ${{ steps.history.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - uses: actions/configure-pages@v6.0.0
-      - name: Check finalized pool events
-        id: history
-        env:
-          SITE_URL: https://moringstarcoin.github.io/
-          UPDATE_MODE: ${{ inputs.scheduled_refresh && 'scheduled' || 'force' }}
+      - name: Package the static website
         run: |
           mkdir -p "$RUNNER_TEMP/site"
           rsync -a --exclude=.git --exclude=.github ./ "$RUNNER_TEMP/site/"
-          node .github/msc-history/update.mjs "$RUNNER_TEMP/site" "$SITE_URL" "$UPDATE_MODE"
       - uses: actions/upload-pages-artifact@v5.0.0
-        if: steps.history.outputs.publish == 'true'
         with:
           path: ${{ runner.temp }}/site
   deploy:
     needs: prepare
-    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
